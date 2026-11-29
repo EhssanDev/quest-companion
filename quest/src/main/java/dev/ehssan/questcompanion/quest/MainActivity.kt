@@ -73,6 +73,12 @@ class MainActivity : Activity() {
             text = getString(R.string.enable_service)
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
+        val enableHint = TextView(this).apply {
+            text = getString(R.string.enable_hint)
+            textSize = 13f
+            setTextColor(Color.parseColor("#8A8FA3"))
+            setPadding(0, dp(8), 0, 0)
+        }
 
         val pairCard = card()
         val pairRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -120,6 +126,7 @@ class MainActivity : Activity() {
         root.addView(title)
         root.addView(statusCard)
         root.addView(enableBtn, matchTop())
+        root.addView(enableHint)
         root.addView(pairCard, matchTop())
         root.addView(feedHeader, matchTop())
         root.addView(feedEmpty)

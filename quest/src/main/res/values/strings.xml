@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Quest Companion</string>
     <string name="enable_service">Turn on the accessibility service</string>
+    <string name="enable_hint">If it\'s not listed there, run this once from a computer with adb:\nadb shell settings put secure enabled_accessibility_services dev.ehssan.questcompanion.quest/dev.ehssan.questcompanion.quest.QuestService\nadb shell settings put secure accessibility_enabled 1\nAfter that, updating the app won\'t ask again.</string>
     <string name="new_code">New pairing code</string>
     <string name="feed_title">Received</string>
     <string name="status_off">Service is off. Tap the button above, then enable "Quest Companion" and come back.</string>

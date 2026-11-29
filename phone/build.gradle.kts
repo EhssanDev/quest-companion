@@ -15,6 +15,17 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        // Same fixed debug key as the :quest module, so updating this app with `adb install -r`
+        // never forces an uninstall either (which would drop its saved pairing).
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

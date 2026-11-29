@@ -15,6 +15,20 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        // Checked into the repo on purpose: a debug-only key so every build (local or CI) is
+        // signed the same way. Otherwise each CI run gets a fresh auto-generated debug key, so
+        // `adb install -r` over a previous build fails on a signature mismatch — Android then
+        // forces a full uninstall first, and that wipes the enabled-accessibility-service setting
+        // every single update.
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
