@@ -3,6 +3,7 @@ package dev.ehssan.questcompanion.quest
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -23,10 +24,15 @@ import java.net.Socket
 
 /**
  * Runs on the headset. Accepts a paired phone over the local Wi-Fi and:
- *  - TYPE: appends text to whatever text field is currently focused inside Quest (the "type with your
- *    phone instead of the hand controllers" mode).
- *  - BKSP / ENTER: edits that same focused field.
+ *  - SYNC: replaces the text of whatever field is currently focused inside Quest with the phone's
+ *    current full text (the "type with your phone instead of the hand controllers" mode). The phone
+ *    always sends its whole buffer, never a diff, so there's nothing here to get out of sync.
+ *  - BKSP / ENTER / CLEAR: edit that same focused field.
  *  - SEND: adds an item to the feed shown by MainActivity (plain text, or a link to open).
+ *
+ * Whenever the focused field changes (the user looks at a different app or box), we tell the phone
+ * so it can clear its own buffer and show what it's typing into — otherwise a stale buffer would get
+ * pasted into the wrong place the next time the phone sends a keystroke.
  */
 class QuestService : AccessibilityService() {
 
@@ -35,8 +41,44 @@ class QuestService : AccessibilityService() {
     private var nsd: NsdManager? = null
     private var reg: NsdManager.RegistrationListener? = null
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    // What we last wrote into the focused field ourselves — the single source of truth for
+    // backspace/enter, so we never have to read the field back (that read can race the write).
+    private var buffer = ""
+    private var focusedId: Int = -1
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        val type = event.eventType
+        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED || type == AccessibilityEvent.TYPE_VIEW_INPUT_FOCUSED) {
+            val n = input() ?: return
+            val id = System.identityHashCode(n)
+            if (id != focusedId) {
+                focusedId = id
+                buffer = current(n)
+                val label = appLabel(event.packageName?.toString())
+                Host.targetLabel = label
+                main.post {
+                    Host.broadcast("FOCUS " + b64(label))
+                    Host.onChange?.invoke()
+                }
+            }
+        }
+    }
+
     override fun onInterrupt() {}
+
+    private fun appLabel(pkg: String?): String {
+        if (pkg.isNullOrEmpty() || pkg == packageName) return ""
+        return try {
+            val pm = packageManager
+            val info: ApplicationInfo = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(info).toString()
+        } catch (e: Exception) {
+            pkg
+        }
+    }
+
+    private fun b64(s: String) = Base64.encodeToString(s.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -110,13 +152,16 @@ class QuestService : AccessibilityService() {
     private fun handle(s: Socket) {
         var tok = ""
         var who = ""
+        var out: ((String) -> Unit)? = null
         try {
             s.tcpNoDelay = true
             s.soTimeout = 20000
             val rd = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             val wr = PrintWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8), false)
             val lock = Any()
-            val out: (String) -> Unit = { l -> synchronized(lock) { wr.print(l + "\n"); wr.flush() } }
+            val sender: (String) -> Unit = { l -> synchronized(lock) { wr.print(l + "\n"); wr.flush() } }
+            out = sender
+            fun out(l: String) = sender(l)
 
             val nonce = Net.rnd(16)
             out("CHAL " + Net.hex(nonce))
@@ -154,8 +199,12 @@ class QuestService : AccessibilityService() {
             tok = Net.hex(Net.rnd(8))
             Host.sessions[tok] = true
             Host.connectedFrom = who
+            Host.outs.add(sender)
             s.soTimeout = 0
-            main.post { Host.onChange?.invoke() }
+            main.post {
+                Host.onChange?.invoke()
+                if (Host.targetLabel.isNotEmpty()) out("FOCUS " + b64(Host.targetLabel))
+            }
 
             while (true) {
                 val l = rd.readLine() ?: break
@@ -165,6 +214,7 @@ class QuestService : AccessibilityService() {
         } finally {
             if (tok.isNotEmpty()) Host.sessions.remove(tok)
             if (who.isNotEmpty() && Host.connectedFrom == who) Host.connectedFrom = ""
+            out?.let { Host.outs.remove(it) }
             main.post { Host.onChange?.invoke() }
             try { s.close() } catch (e: Exception) {}
         }
@@ -175,12 +225,13 @@ class QuestService : AccessibilityService() {
         val cmd = if (sp < 0) line else line.substring(0, sp)
         val rest = if (sp < 0) "" else line.substring(sp + 1)
         when (cmd) {
-            "TYPE" -> {
+            "SYNC" -> {
                 val t = String(Base64.decode(rest, Base64.NO_WRAP), Charsets.UTF_8)
-                main.post { typeText(t) }
+                main.post { sync(t) }
             }
             "BKSP" -> main.post { backspace() }
             "ENTER" -> main.post { enter() }
+            "CLEAR" -> main.post { sync("") }
             "SEND" -> {
                 val t = String(Base64.decode(rest, Base64.NO_WRAP), Charsets.UTF_8)
                 val link = t.trim().let { it.startsWith("http://") || it.startsWith("https://") }
@@ -208,16 +259,23 @@ class QuestService : AccessibilityService() {
 
     private fun current(n: AccessibilityNodeInfo): String = if (n.isShowingHintText) "" else n.text?.toString() ?: ""
 
-    private fun typeText(t: String) {
+    /**
+     * Replaces the focused field's text with [t] in one shot. We never read the field back to build
+     * the next edit — ACTION_SET_TEXT lands asynchronously in the target app, so re-reading it right
+     * after risks seeing stale text and corrupting fast, repeated keystrokes. [buffer] is our own
+     * record of what we last wrote and is always authoritative instead.
+     */
+    private fun sync(t: String) {
         val n = input() ?: return
-        setText(n, current(n) + t)
+        buffer = t
+        setText(n, t)
     }
 
     private fun backspace() {
         val n = input() ?: return
-        val c = current(n)
-        if (c.isEmpty()) return
-        setText(n, c.substring(0, c.offsetByCodePoints(c.length, -1)))
+        if (buffer.isEmpty()) return
+        buffer = buffer.substring(0, buffer.offsetByCodePoints(buffer.length, -1))
+        setText(n, buffer)
     }
 
     private fun enter() {

@@ -7,5 +7,9 @@
     <string name="status_off">Service is off. Tap the button above, then enable "Quest Companion" and come back.</string>
     <string name="status_on">Ready on %1$s:%2$d. Generate a code on your phone to pair.</string>
     <string name="status_connected">Connected: %1$s</string>
+    <string name="target_app">Typing into: %1$s</string>
+    <string name="clear_feed">Clear</string>
+    <string name="feed_empty">Nothing received yet — send text or a link from your phone.</string>
+    <string name="code_ready">Code ready — enter it on your phone within 2 minutes</string>
     <string name="a11y_desc">Lets a paired phone send text and links, and type into the focused field.</string>
 </resources>

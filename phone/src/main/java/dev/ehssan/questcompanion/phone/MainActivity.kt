@@ -23,11 +23,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Backspace
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -42,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -67,12 +74,19 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Surface() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     var connectedTo by remember { mutableStateOf<Saved?>(null) }
     var screen by remember { mutableIntStateOf(0) } // 0 = send, 1 = keyboard
+    var target by remember { mutableStateOf(Client.targetLabel) }
+    var live by remember { mutableStateOf(Client.status == 2) }
 
     DisposableEffect(Unit) {
-        onDispose { Client.close() }
+        Client.onFocusChanged = { target = it }
+        Client.onStatus = { live = Client.status == 2 }
+        onDispose {
+            Client.onFocusChanged = null
+            Client.onStatus = null
+            Client.close()
+        }
     }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -82,7 +96,25 @@ private fun Surface() {
             Scaffold(
                 topBar = {
                     TopAppBar(
-                        title = { Text(connectedTo!!.name) },
+                        title = {
+                            Column {
+                                Text(connectedTo!!.name, fontWeight = FontWeight.SemiBold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Rounded.Wifi,
+                                        null,
+                                        modifier = Modifier.size(13.dp),
+                                        tint = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                    )
+                                    Spacer(Modifier.size(4.dp))
+                                    Text(
+                                        if (live) "Connected" else "Reconnecting…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
                         navigationIcon = {
                             IconButton(onClick = {
                                 Client.close()
@@ -93,13 +125,21 @@ private fun Surface() {
                 },
                 bottomBar = {
                     Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { screen = 0 }, modifier = Modifier.weight(1f)) { Text("Send") }
-                        FilledTonalButton(onClick = { screen = 1 }, modifier = Modifier.weight(1f)) { Text("Keyboard") }
+                        FilledTonalButton(onClick = { screen = 0 }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Send, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Send")
+                        }
+                        FilledTonalButton(onClick = { screen = 1 }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.KeyboardReturn, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Keyboard")
+                        }
                     }
                 },
             ) { inner ->
                 Box(Modifier.padding(inner)) {
-                    if (screen == 0) SendScreen() else KeyboardScreen()
+                    if (screen == 0) SendScreen() else KeyboardScreen(target)
                 }
             }
         }
@@ -205,25 +245,53 @@ private fun PairScreen(onConnected: (Saved) -> Unit) {
 private fun SendScreen() {
     var text by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(listOf<String>()) }
+    val clipboard = LocalClipboardManager.current
+
+    fun send() {
+        if (text.isNotBlank()) {
+            Client.sendToFeed(text)
+            sent = listOf(text) + sent
+            text = ""
+        }
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Send text or a link to the headset. It shows up in the feed there.", style = MaterialTheme.typography.bodyMedium)
+        Text("Send text or a link to the headset. It shows up in the feed there — links open in one tap.", style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
             value = text, onValueChange = { text = it },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2, maxLines = 6,
+            placeholder = { Text("Text or a link…") },
             trailingIcon = {
-                IconButton(onClick = {
-                    if (text.isNotBlank()) { Client.sendToFeed(text); sent = listOf(text) + sent; text = "" }
-                }) { Icon(Icons.Rounded.Send, "Send") }
+                IconButton(onClick = { send() }, enabled = text.isNotBlank()) { Icon(Icons.Rounded.Send, "Send") }
             },
         )
-        LazyColumn(Modifier.weight(1f)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { clipboard.getText()?.text?.let { text = it } }) {
+                Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Paste")
+            }
+            if (sent.isNotEmpty()) {
+                TextButton(onClick = { sent = emptyList() }) { Text("Clear history") }
+            }
+        }
+        if (sent.isEmpty()) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Text(
+                    "Nothing sent yet. Whatever you send shows up as a card in the headset's feed.",
+                    Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(sent) { s ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (s.startsWith("http")) Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(8.dp))
-                        Text(s)
+                        Text(s, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -232,22 +300,44 @@ private fun SendScreen() {
 }
 
 @Composable
-private fun KeyboardScreen() {
+private fun KeyboardScreen(target: String) {
     var text by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+
+    // A new focused field on the headset starts empty — don't carry over whatever was typed
+    // for the previous one.
+    LaunchedEffect(target) { text = "" }
+
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = if (target.isBlank()) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+            ),
+        ) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (target.isBlank()) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
+                    null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    if (target.isBlank()) "Tap a text box on the headset first, then type here" else "Typing into: $target",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
         Text(
-            "Type here — it fills the focused field inside the headset live, character by character.",
+            "What you type here fills the focused field on the headset live — no hand controllers needed.",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(
             value = text,
             onValueChange = { new ->
-                if (new.length > text.length) {
-                    Client.sendType(new.substring(text.length))
-                } else if (new.length < text.length) {
-                    repeat(text.length - new.length) { Client.sendBackspace() }
-                }
                 text = new
+                Client.sendSync(new)
             },
             modifier = Modifier.fillMaxWidth().weight(1f),
             minLines = 4,
@@ -255,7 +345,14 @@ private fun KeyboardScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { Client.sendBackspace() }) { Icon(Icons.Rounded.Backspace, "Backspace") }
             OutlinedButton(onClick = { Client.sendEnter() }) { Icon(Icons.Rounded.KeyboardReturn, "Enter") }
-            OutlinedButton(onClick = { text = "" }) { Text("Clear") }
+            OutlinedButton(onClick = {
+                clipboard.getText()?.text?.let { pasted ->
+                    val new = text + pasted
+                    text = new
+                    Client.sendSync(new)
+                }
+            }) { Icon(Icons.Rounded.ContentPaste, "Paste") }
+            OutlinedButton(onClick = { text = ""; Client.sendClear() }) { Text("Clear") }
         }
     }
 }

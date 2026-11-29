@@ -18,7 +18,10 @@ import java.util.concurrent.LinkedBlockingQueue
 object Client {
     @Volatile var status = 0 // 0 off, 1 connecting, 2 connected
     @Volatile var deviceName = ""
+    @Volatile var targetLabel = "" // the app/field currently focused on the headset, if known
     var onStatus: (() -> Unit)? = null
+    /** Fires on the main thread when the headset reports its focused field changed. */
+    var onFocusChanged: ((String) -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val q = LinkedBlockingQueue<String>()
@@ -26,9 +29,13 @@ object Client {
     private var gen = 0
 
     private fun b64(s: String) = Base64.encodeToString(s.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    private fun unb64(s: String) = try { String(Base64.decode(s, Base64.NO_WRAP), Charsets.UTF_8) } catch (e: Exception) { "" }
 
-    fun sendType(text: String) {
-        if (status == 2 && text.isNotEmpty()) q.offer("TYPE " + b64(text))
+    /** Always sends the keyboard screen's whole current text — never a diff — so there's nothing
+     *  for the headset side to get out of sync with, however fast or oddly the text changes
+     *  (autocorrect, cursor moves, composing input). */
+    fun sendSync(text: String) {
+        if (status == 2) q.offer("SYNC " + b64(text))
     }
 
     fun sendBackspace() {
@@ -39,6 +46,10 @@ object Client {
         if (status == 2) q.offer("ENTER")
     }
 
+    fun sendClear() {
+        if (status == 2) q.offer("CLEAR")
+    }
+
     fun sendToFeed(text: String) {
         if (status == 2 && text.isNotBlank()) q.offer("SEND " + b64(text))
     }
@@ -46,6 +57,7 @@ object Client {
     fun close() {
         gen++
         status = 0
+        targetLabel = ""
         try { sock?.close() } catch (e: Exception) {}
         q.clear()
         main.post { onStatus?.invoke() }
@@ -113,7 +125,14 @@ object Client {
                 }
                 w.start()
                 while (g == gen) {
-                    if ((rd.readLine()) == null) break
+                    val line = rd.readLine() ?: break
+                    val sp = line.indexOf(' ')
+                    val pcmd = if (sp < 0) line else line.substring(0, sp)
+                    if (pcmd == "FOCUS") {
+                        val label = unb64(if (sp < 0) "" else line.substring(sp + 1))
+                        targetLabel = label
+                        main.post { onFocusChanged?.invoke(label) }
+                    }
                 }
                 w.interrupt()
             } catch (e: Exception) {

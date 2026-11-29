@@ -7,5 +7,9 @@
     <string name="status_off">الخدمة متوقفة. اضغط الزر أعلاه ثم فعّل «Quest Companion» وارجع.</string>
     <string name="status_on">جاهز على %1$s:%2$d. ولّد رمزاً من جوالك للاقتران.</string>
     <string name="status_connected">متصل: %1$s</string>
+    <string name="target_app">تكتب الآن في: %1$s</string>
+    <string name="clear_feed">مسح</string>
+    <string name="feed_empty">ما وصل شي بعد — أرسل نص أو رابط من جوالك.</string>
+    <string name="code_ready">الرمز جاهز — أدخله من جوالك خلال دقيقتين</string>
     <string name="a11y_desc">يسمح لجوال مقترن بإرسال نصوص وروابط، والكتابة داخل الحقل الحالي.</string>
 </resources>

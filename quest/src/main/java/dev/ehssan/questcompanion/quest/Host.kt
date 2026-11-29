@@ -15,9 +15,16 @@ object Host {
     @Volatile var ip = ""
     @Volatile var port = 0
     @Volatile var connectedFrom = ""
+    @Volatile var targetLabel = ""
     val feed = CopyOnWriteArrayList<FeedItem>()
     val sessions = ConcurrentHashMap<String, Boolean>()
+    val outs = CopyOnWriteArrayList<(String) -> Unit>()
     var onChange: (() -> Unit)? = null
+
+    /** Pushes a line to every connected phone (there's normally just one). */
+    fun broadcast(line: String) {
+        for (o in outs) try { o(line) } catch (e: Exception) {}
+    }
 
     private fun p(ctx: Context) = ctx.getSharedPreferences("host", Context.MODE_PRIVATE)
 
