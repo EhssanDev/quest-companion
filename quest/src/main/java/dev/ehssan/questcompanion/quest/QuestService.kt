@@ -48,20 +48,32 @@ class QuestService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val type = event.eventType
-        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED || type == AccessibilityEvent.TYPE_VIEW_INPUT_FOCUSED) {
-            val n = input() ?: return
-            val id = System.identityHashCode(n)
-            if (id != focusedId) {
-                focusedId = id
-                buffer = current(n)
-                val label = appLabel(event.packageName?.toString())
-                Host.targetLabel = label
-                main.post {
-                    Host.broadcast("FOCUS " + b64(label))
-                    Host.onChange?.invoke()
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                val n = input() ?: return
+                val id = System.identityHashCode(n)
+                if (id != focusedId) {
+                    focusedId = id
+                    buffer = current(n)
+                    setTarget(appLabel(event.packageName?.toString()))
                 }
             }
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                // Switched app or screen — forget the old focused field until a new one is
+                // actually focused, so a stale phone buffer never lands in the wrong place.
+                focusedId = -1
+                buffer = ""
+                setTarget("")
+            }
+        }
+    }
+
+    private fun setTarget(label: String) {
+        if (label == Host.targetLabel) return
+        Host.targetLabel = label
+        main.post {
+            Host.broadcast("FOCUS " + b64(label))
+            Host.onChange?.invoke()
         }
     }
 
