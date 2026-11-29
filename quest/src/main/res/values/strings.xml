@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Quest Companion</string>
+    <string name="enable_service">Turn on the accessibility service</string>
+    <string name="new_code">New pairing code</string>
+    <string name="feed_title">Received</string>
+    <string name="status_off">Service is off. Tap the button above, then enable "Quest Companion" and come back.</string>
+    <string name="status_on">Ready on %1$s:%2$d. Generate a code on your phone to pair.</string>
+    <string name="status_connected">Connected: %1$s</string>
+    <string name="a11y_desc">Lets a paired phone send text and links, and type into the focused field.</string>
+</resources>

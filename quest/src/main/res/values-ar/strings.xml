@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Quest Companion</string>
+    <string name="enable_service">فعّل خدمة إمكانية الوصول</string>
+    <string name="new_code">رمز اقتران جديد</string>
+    <string name="feed_title">المستلم</string>
+    <string name="status_off">الخدمة متوقفة. اضغط الزر أعلاه ثم فعّل «Quest Companion» وارجع.</string>
+    <string name="status_on">جاهز على %1$s:%2$d. ولّد رمزاً من جوالك للاقتران.</string>
+    <string name="status_connected">متصل: %1$s</string>
+    <string name="a11y_desc">يسمح لجوال مقترن بإرسال نصوص وروابط، والكتابة داخل الحقل الحالي.</string>
+</resources>
