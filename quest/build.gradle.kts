@@ -10,7 +10,11 @@ android {
     defaultConfig {
         applicationId = "dev.ehssan.questcompanion.quest"
         minSdk = 29
-        targetSdk = 32
+        // Deliberately below 31: Android 13+ blocks a sideloaded app from ever turning on its
+        // accessibility service (greyed out as a "restricted setting") once targetSdk reaches 31,
+        // unless it came from an app store. Below 31 that block doesn't apply at all, so the
+        // "Turn on the accessibility service" button just works, no adb and no extra tap needed.
+        targetSdk = 30
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1.0.0"
     }
